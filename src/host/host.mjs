@@ -40,6 +40,9 @@ function readMessages(callback) {
 let client = null;
 let session = null;
 
+// Serialize message handling to prevent race conditions (e.g., setModel + send interleaving)
+let messageQueue = Promise.resolve();
+
 // Pending tool call requests from the extension (browser tools)
 // When the LLM calls a browser tool, we forward it to the extension
 // and wait for the result.
@@ -131,15 +134,6 @@ async function initialize() {
       env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}` },
     });
 
-    // Fetch and send available models to the extension
-    try {
-      const models = await client.listModels();
-      const modelList = models.map(m => ({ id: m.id, name: m.name || m.id }));
-      sendMessage({ type: 'AVAILABLE_MODELS', payload: { models: modelList } });
-    } catch {
-      // Model listing failed — non-fatal, extension works without selector
-    }
-
     session = await client.createSession({
       tools: browserTools,
       systemMessage: {
@@ -185,6 +179,15 @@ async function initialize() {
     });
 
     sendMessage({ type: 'HOST_STATUS', payload: { connected: true } });
+
+    // Fetch and send available models after session is ready
+    try {
+      const models = await client.listModels();
+      const modelList = models.map(m => ({ id: m.id, name: m.name || m.id }));
+      sendMessage({ type: 'AVAILABLE_MODELS', payload: { models: modelList } });
+    } catch {
+      // Model listing failed — non-fatal, extension works without selector
+    }
   } catch (error) {
     sendMessage({ type: 'HOST_STATUS', payload: { connected: false, error: error.message } });
   }
@@ -198,26 +201,17 @@ async function handleMessage(message) {
         return;
       }
       try {
-        // Apply model if provided with the message
+        // Apply model best-effort — don't let failure prevent the message from sending
         if (message.payload.model) {
-          await session.setModel(message.payload.model);
+          try {
+            await session.setModel(message.payload.model);
+          } catch {
+            // Model change failed — proceed with current model
+          }
         }
         await session.send({ prompt: message.payload.content });
       } catch (error) {
         sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: error.message } });
-      }
-      break;
-    }
-
-    case 'SET_MODEL': {
-      if (!session) {
-        sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: 'Session not initialized' } });
-        return;
-      }
-      try {
-        await session.setModel(message.payload.model);
-      } catch (error) {
-        sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: `Failed to set model: ${error.message}` } });
       }
       break;
     }
@@ -266,7 +260,8 @@ sendMessage({ type: 'HOST_STATUS', payload: { connected: false, status: 'initial
 await initialize();
 
 readMessages((message) => {
-  handleMessage(message).catch((error) => {
+  // Serialize all message handling to prevent race conditions
+  messageQueue = messageQueue.then(() => handleMessage(message)).catch((error) => {
     sendMessage({ type: 'HOST_STATUS', payload: { connected: false, error: error.message } });
   });
 });

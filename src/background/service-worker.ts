@@ -8,6 +8,7 @@ console.log('[Background] Service worker loaded');
 
 // Track panel connections
 const panelPorts: chrome.runtime.Port[] = [];
+let cachedModels: { models: Array<{ id: string; name: string }> } | null = null;
 
 // Listen for connections from the side panel
 chrome.runtime.onConnect.addListener((port) => {
@@ -30,6 +31,11 @@ chrome.runtime.onConnect.addListener((port) => {
       type: 'CONNECTION_STATUS_CHANGED',
       payload: { status: nativeMessaging.status, error: nativeMessaging.lastError },
     });
+
+    // Send cached model list if available
+    if (cachedModels) {
+      sendToPanel(port, { type: 'AVAILABLE_MODELS', payload: cachedModels });
+    }
   }
 });
 
@@ -72,18 +78,6 @@ async function handlePanelMessage(message: PanelMessage, port: chrome.runtime.Po
             sessionId,
           },
         });
-      }
-      break;
-    }
-
-    case 'SET_MODEL': {
-      try {
-        nativeMessaging.send({
-          type: 'SET_MODEL',
-          payload: { model: message.payload.model },
-        });
-      } catch (error) {
-        console.error('[Background] Failed to send SET_MODEL:', error);
       }
       break;
     }
@@ -167,9 +161,10 @@ nativeMessaging.onMessage((message: any) => {
 
     // Available models from the Copilot SDK
     case 'AVAILABLE_MODELS':
+      cachedModels = { models: message.payload.models };
       sendToPanels({
         type: 'AVAILABLE_MODELS',
-        payload: { models: message.payload.models },
+        payload: cachedModels,
       });
       break;
   }

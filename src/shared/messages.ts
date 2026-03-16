@@ -3,7 +3,6 @@ import type { ChatMessage, ToolCall, ToolResult, ConnectionStatus, TabInfo, Mode
 // Direction: Panel -> Background
 export type PanelMessage =
   | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; sessionId: string; model?: string } }
-  | { type: 'SET_MODEL'; payload: { model: string } }
   | { type: 'CANCEL_REQUEST'; payload: { sessionId: string } }
   | { type: 'GET_CONNECTION_STATUS' }
   | { type: 'CONNECT_TO_HOST' }
@@ -58,5 +57,4 @@ export type NativeMessage =
   | { type: 'COPILOT_STREAM'; payload: { id: string; chunk: string } }
   | { type: 'HOST_STATUS'; payload: { connected: boolean; error?: string } }
   | { type: 'AVAILABLE_MODELS'; payload: { models: ModelInfo[] } }
-  | { type: 'SET_MODEL'; payload: { model: string } }
   | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; model?: string } };

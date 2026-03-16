@@ -246,7 +246,6 @@ export default function App() {
   const handleModelChange = useCallback((modelId: string) => {
     setSelectedModel(modelId);
     try { localStorage.setItem('copilot-browser-model', modelId); } catch {}
-    copilotClient.setModel(modelId);
   }, []);
 
   return (
