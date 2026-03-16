@@ -1,8 +1,8 @@
-import type { ChatMessage, ToolCall, ToolResult, ConnectionStatus, TabInfo } from './types';
+import type { ChatMessage, ToolCall, ToolResult, ConnectionStatus, TabInfo, ModelInfo } from './types';
 
 // Direction: Panel -> Background
 export type PanelMessage =
-  | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; sessionId: string } }
+  | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; sessionId: string; model?: string } }
   | { type: 'CANCEL_REQUEST'; payload: { sessionId: string } }
   | { type: 'GET_CONNECTION_STATUS' }
   | { type: 'CONNECT_TO_HOST' }
@@ -18,6 +18,7 @@ export type BackgroundMessage =
   | { type: 'TOOL_CALL_START'; payload: { toolCall: ToolCall; sessionId: string } }
   | { type: 'TOOL_CALL_RESULT'; payload: { toolCallId: string; result: ToolResult; sessionId: string } }
   | { type: 'CONNECTION_STATUS_CHANGED'; payload: { status: ConnectionStatus; error?: string | null } }
+  | { type: 'AVAILABLE_MODELS'; payload: { models: ModelInfo[] } }
   | { type: 'OPEN_TABS'; payload: { tabs: TabInfo[] } };
 
 // Direction: Background -> Content Script
@@ -54,4 +55,7 @@ export type NativeMessage =
   | { type: 'COPILOT_REQUEST'; payload: { method: string; params: unknown } }
   | { type: 'COPILOT_RESPONSE'; payload: { id: string; result?: unknown; error?: unknown } }
   | { type: 'COPILOT_STREAM'; payload: { id: string; chunk: string } }
-  | { type: 'HOST_STATUS'; payload: { connected: boolean; error?: string } };
+  | { type: 'HOST_STATUS'; payload: { connected: boolean; error?: string } }
+  | { type: 'AVAILABLE_MODELS'; payload: { models: ModelInfo[] } }
+  | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; model?: string } }
+  | { type: 'CANCEL_REQUEST' };

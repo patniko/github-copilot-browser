@@ -1,15 +1,16 @@
 {
   "name": "github-copilot-browser",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postinstall": "node scripts/patch-vscode-jsonrpc.mjs"
   },
   "dependencies": {
-    "@github/copilot-sdk": "file:../copilot-sdk/nodejs",
+    "@github/copilot-sdk": "^0.1.32",
     "highlight.js": "^11.11.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

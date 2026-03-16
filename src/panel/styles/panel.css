@@ -94,3 +94,15 @@ body {
     --copilot-text-secondary: #656d76;
   }
 }
+
+/* Tool call progress animation */
+@keyframes progressPulse {
+  0%, 100% { opacity: 0.6; width: 30%; }
+  50% { opacity: 1; width: 80%; }
+}
+
+/* Slide-up animation for recommendation banner */
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}

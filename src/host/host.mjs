@@ -1,5 +1,6 @@
-#!/opt/homebrew/bin/node
-import { CopilotClient } from '@github/copilot-sdk';
+#!/usr/bin/env node
+import { CopilotClient, approveAll } from '@github/copilot-sdk';
+import { execSync } from 'child_process';
 
 // ── Chrome Native Messaging Protocol ────────────────────────────────
 // 4-byte little-endian length prefix + JSON payload on stdin/stdout.
@@ -39,6 +40,9 @@ function readMessages(callback) {
 
 let client = null;
 let session = null;
+
+// Serialize message handling to prevent race conditions (e.g., setModel + send interleaving)
+let messageQueue = Promise.resolve();
 
 // Pending tool call requests from the extension (browser tools)
 // When the LLM calls a browser tool, we forward it to the extension
@@ -125,14 +129,41 @@ const browserTools = [
 
 async function initialize() {
   try {
-    client = new CopilotClient({
-      cliPath: '/opt/homebrew/bin/copilot',
+    // Resolve copilot CLI path. The SDK can use either an explicit path
+    // or its bundled @github/copilot package (the default when cliPath is omitted).
+    const isWindows = process.platform === 'win32';
+    let cliPath;
+
+    if (isWindows) {
+      try {
+        const output = execSync('where copilot.exe', { timeout: 5000 }).toString().trim();
+        cliPath = output.split(/[\r\n]+/)[0];
+      } catch {
+        // `where` failed — Chrome may launch us with limited PATH.
+        // Fall through: cliPath stays undefined → SDK uses bundled CLI.
+      }
+    } else {
+      // macOS/Linux: check well-known Homebrew path first
+      const { existsSync } = await import('fs');
+      const candidates = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot'];
+      cliPath = candidates.find(p => existsSync(p));
+    }
+
+    const envPath = isWindows
+      ? process.env.PATH
+      : `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}`;
+
+    const clientOpts = {
       logLevel: 'error',
-      env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}` },
-    });
+      env: { ...process.env, PATH: envPath },
+    };
+    if (cliPath) clientOpts.cliPath = cliPath;
+
+    client = new CopilotClient(clientOpts);
 
     session = await client.createSession({
       tools: browserTools,
+      onPermissionRequest: approveAll,
       systemMessage: {
         mode: 'append',
         content: [
@@ -176,6 +207,15 @@ async function initialize() {
     });
 
     sendMessage({ type: 'HOST_STATUS', payload: { connected: true } });
+
+    // Fetch and send available models after session is ready
+    try {
+      const models = await client.listModels();
+      const modelList = models.map(m => ({ id: m.id, name: m.name || m.id }));
+      sendMessage({ type: 'AVAILABLE_MODELS', payload: { models: modelList } });
+    } catch {
+      // Model listing failed — non-fatal, extension works without selector
+    }
   } catch (error) {
     sendMessage({ type: 'HOST_STATUS', payload: { connected: false, error: error.message } });
   }
@@ -189,10 +229,31 @@ async function handleMessage(message) {
         return;
       }
       try {
+        // Apply model best-effort — don't let failure prevent the message from sending
+        if (message.payload.model) {
+          try {
+            await session.setModel(message.payload.model);
+          } catch {
+            // Model change failed — proceed with current model
+          }
+        }
         await session.send({ prompt: message.payload.content });
       } catch (error) {
         sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: error.message } });
       }
+      break;
+    }
+
+    case 'CANCEL_REQUEST': {
+      // Best-effort cancel: destroy current session and recreate
+      if (session) {
+        try {
+          await session.cancel?.();
+        } catch {
+          // cancel() may not exist — fall through
+        }
+      }
+      sendMessage({ type: 'CHAT_RESPONSE_COMPLETE', payload: { content: '', done: true } });
       break;
     }
 
@@ -240,7 +301,8 @@ sendMessage({ type: 'HOST_STATUS', payload: { connected: false, status: 'initial
 await initialize();
 
 readMessages((message) => {
-  handleMessage(message).catch((error) => {
+  // Serialize all message handling to prevent race conditions
+  messageQueue = messageQueue.then(() => handleMessage(message)).catch((error) => {
     sendMessage({ type: 'HOST_STATUS', payload: { connected: false, error: error.message } });
   });
 });

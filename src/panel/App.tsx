@@ -3,9 +3,11 @@ import HeaderBar from './components/HeaderBar';
 import MessageList from './components/MessageList';
 import ChatInput from './components/ChatInput';
 import SessionHistory from './components/SessionHistory';
+import ModelRecommendationBanner, { getModelRecommendation } from './components/ModelRecommendation';
+import type { ModelRecommendation } from './components/ModelRecommendation';
 import { copilotClient } from './lib/copilot-client';
 import * as sessionStorage from './lib/session-storage';
-import type { ChatMessage, ConnectionStatus, Session } from '../shared/types';
+import type { ChatMessage, ConnectionStatus, Session, ModelInfo } from '../shared/types';
 import type { BackgroundMessage } from '../shared/messages';
 
 export default function App() {
@@ -15,6 +17,14 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [sessionId, setSessionId] = useState<string>('');
+  const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    try { return localStorage.getItem('copilot-browser-model') || ''; } catch { return ''; }
+  });
+  const [modelRecommendation, setModelRecommendation] = useState<ModelRecommendation | null>(null);
+  const [recommendationDismissed, setRecommendationDismissed] = useState(false);
+  const recommendationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingOffTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialized = useRef(false);
 
   // Initialize on mount
@@ -58,6 +68,9 @@ export default function App() {
           break;
 
         case 'CHAT_RESPONSE_CHUNK': {
+          // Cancel any pending loading-off timer — LLM is still streaming
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          setIsLoading(true);
           // Accumulate streaming deltas into a message
           const chunk = message.payload.chunk;
           setMessages((prev) => {
@@ -99,11 +112,16 @@ export default function App() {
             // No streaming message found, add directly
             return [...prev, message.payload.message];
           });
-          setIsLoading(false);
+          // Defer isLoading=false: if a tool call starts within 500ms, stay loading
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          loadingOffTimer.current = setTimeout(() => {
+            setIsLoading(false);
+          }, 500);
           break;
         }
 
         case 'CHAT_RESPONSE_ERROR':
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
           setMessages((prev) => [
             ...prev,
             {
@@ -117,6 +135,9 @@ export default function App() {
           break;
 
         case 'TOOL_CALL_START': {
+          // Cancel any pending loading-off timer — workflow is still active
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          setIsLoading(true);
           // Add tool call as a message with tool call data
           const { toolCall } = message.payload;
           setMessages((prev) => [
@@ -152,6 +173,17 @@ export default function App() {
           );
           break;
         }
+
+        case 'AVAILABLE_MODELS': {
+          const models = message.payload.models;
+          setAvailableModels(models);
+          // Auto-select first model if none selected yet
+          setSelectedModel((prev) => {
+            if (prev && models.some((m: ModelInfo) => m.id === prev)) return prev;
+            return models.length > 0 ? models[0].id : '';
+          });
+          break;
+        }
       }
     });
 
@@ -168,6 +200,8 @@ export default function App() {
       };
       setMessages((prev) => [...prev, userMessage]);
       setIsLoading(true);
+      setModelRecommendation(null);
+      setRecommendationDismissed(false);
 
       // Persist message
       if (sessionId) {
@@ -175,7 +209,7 @@ export default function App() {
       }
 
       if (connectionStatus === 'connected') {
-        copilotClient.sendChatMessage(content, sessionId);
+        copilotClient.sendChatMessage(content, sessionId, selectedModel || undefined);
       } else {
         // Fallback when not connected
         setTimeout(() => {
@@ -194,7 +228,7 @@ export default function App() {
         }, 500);
       }
     },
-    [connectionStatus, sessionId],
+    [connectionStatus, sessionId, selectedModel],
   );
 
   const handleConnect = useCallback(() => {
@@ -228,6 +262,60 @@ export default function App() {
     }
   }, []);
 
+  const handleModelChange = useCallback((modelId: string) => {
+    setSelectedModel(modelId);
+    setModelRecommendation(null);
+    setRecommendationDismissed(false);
+    try { localStorage.setItem('copilot-browser-model', modelId); } catch {}
+  }, []);
+
+  const handleStop = useCallback(() => {
+    // Clear any pending loading-off timer
+    if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+    setIsLoading(false);
+    // Finalize any streaming message
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.role === 'assistant' && (last as ChatMessage & { isStreaming?: boolean }).isStreaming) {
+        return prev.map((m, i) =>
+          i === prev.length - 1 ? { ...m, isStreaming: undefined } : m
+        );
+      }
+      return prev;
+    });
+    // Send cancel to backend
+    if (sessionId) {
+      copilotClient.cancelRequest(sessionId);
+    }
+  }, [sessionId]);
+
+  const handleInputChange = useCallback((value: string) => {
+    // Clear previous timer
+    if (recommendationTimer.current) {
+      clearTimeout(recommendationTimer.current);
+    }
+    // Debounce recommendation analysis (500ms after user stops typing)
+    if (value.trim().length < 15) {
+      setModelRecommendation(null);
+      return;
+    }
+    recommendationTimer.current = setTimeout(() => {
+      if (recommendationDismissed) return;
+      const rec = getModelRecommendation(value, selectedModel, availableModels);
+      setModelRecommendation(rec);
+    }, 600);
+  }, [selectedModel, availableModels, recommendationDismissed]);
+
+  const handleAcceptRecommendation = useCallback((modelId: string) => {
+    handleModelChange(modelId);
+    setModelRecommendation(null);
+  }, [handleModelChange]);
+
+  const handleDismissRecommendation = useCallback(() => {
+    setModelRecommendation(null);
+    setRecommendationDismissed(true);
+  }, []);
+
   return (
     <div className="relative flex flex-col h-screen">
       <HeaderBar
@@ -236,9 +324,23 @@ export default function App() {
         onConnect={handleConnect}
         onNewSession={handleNewSession}
         onShowHistory={() => setShowHistory(true)}
+        availableModels={availableModels}
+        selectedModel={selectedModel}
+        onModelChange={handleModelChange}
       />
       <MessageList messages={messages} isLoading={isLoading} />
-      <ChatInput onSend={handleSend} disabled={isLoading} />
+      <ModelRecommendationBanner
+        recommendation={modelRecommendation}
+        onAccept={handleAcceptRecommendation}
+        onDismiss={handleDismissRecommendation}
+      />
+      <ChatInput
+        onSend={handleSend}
+        onStop={handleStop}
+        isLoading={isLoading}
+        disabled={false}
+        onInputChange={handleInputChange}
+      />
       <SessionHistory
         isOpen={showHistory}
         onClose={() => setShowHistory(false)}
