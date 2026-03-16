@@ -1,4 +1,4 @@
-#!/opt/homebrew/bin/node
+#!/usr/bin/env node
 import { CopilotClient, approveAll } from '@github/copilot-sdk';
 import { execSync } from 'child_process';
 
@@ -133,10 +133,8 @@ async function initialize() {
 
     if (isWindows) {
       try {
-        const output = execSync('where copilot', { timeout: 5000 }).toString().trim();
-        const lines = output.split(/[\r\n]+/);
-        const exePath = lines.find(p => p.toLowerCase().endsWith('.exe'));
-        cliPath = exePath || lines[0];
+        const output = execSync('where copilot.exe', { timeout: 5000 }).toString().trim();
+        cliPath = output.split(/[\r\n]+/)[0];
       } catch {
         // `where` failed — Chrome may launch us with limited PATH.
         // Fall through: cliPath stays undefined → SDK uses bundled CLI.
