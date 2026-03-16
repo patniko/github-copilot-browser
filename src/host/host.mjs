@@ -1,5 +1,6 @@
-#!/opt/homebrew/bin/node
-import { CopilotClient } from '@github/copilot-sdk';
+#!/usr/bin/env node
+import { CopilotClient, approveAll } from '@github/copilot-sdk';
+import { execSync } from 'child_process';
 
 // ── Chrome Native Messaging Protocol ────────────────────────────────
 // 4-byte little-endian length prefix + JSON payload on stdin/stdout.
@@ -128,14 +129,41 @@ const browserTools = [
 
 async function initialize() {
   try {
-    client = new CopilotClient({
-      cliPath: '/opt/homebrew/bin/copilot',
+    // Resolve copilot CLI path. The SDK can use either an explicit path
+    // or its bundled @github/copilot package (the default when cliPath is omitted).
+    const isWindows = process.platform === 'win32';
+    let cliPath;
+
+    if (isWindows) {
+      try {
+        const output = execSync('where copilot.exe', { timeout: 5000 }).toString().trim();
+        cliPath = output.split(/[\r\n]+/)[0];
+      } catch {
+        // `where` failed — Chrome may launch us with limited PATH.
+        // Fall through: cliPath stays undefined → SDK uses bundled CLI.
+      }
+    } else {
+      // macOS/Linux: check well-known Homebrew path first
+      const { existsSync } = await import('fs');
+      const candidates = ['/opt/homebrew/bin/copilot', '/usr/local/bin/copilot'];
+      cliPath = candidates.find(p => existsSync(p));
+    }
+
+    const envPath = isWindows
+      ? process.env.PATH
+      : `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}`;
+
+    const clientOpts = {
       logLevel: 'error',
-      env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}` },
-    });
+      env: { ...process.env, PATH: envPath },
+    };
+    if (cliPath) clientOpts.cliPath = cliPath;
+
+    client = new CopilotClient(clientOpts);
 
     session = await client.createSession({
       tools: browserTools,
+      onPermissionRequest: approveAll,
       systemMessage: {
         mode: 'append',
         content: [

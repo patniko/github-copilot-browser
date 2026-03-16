@@ -4,7 +4,7 @@ setlocal
 set HOST_NAME=com.github.copilot.browser
 set SCRIPT_DIR=%~dp0
 set PROJECT_DIR=%SCRIPT_DIR%..
-set HOST_PATH=%PROJECT_DIR%\src\host\host.mjs
+set WRAPPER_PATH=%PROJECT_DIR%\src\host\host-wrapper.bat
 
 set EXTENSION_ID=%1
 if "%EXTENSION_ID%"=="" (
@@ -24,7 +24,7 @@ if not exist "%CHROME_DIR%" mkdir "%CHROME_DIR%"
 echo {> "%CHROME_DIR%\%HOST_NAME%.json"
 echo   "name": "%HOST_NAME%",>> "%CHROME_DIR%\%HOST_NAME%.json"
 echo   "description": "GitHub Copilot Browser Extension Native Messaging Host",>> "%CHROME_DIR%\%HOST_NAME%.json"
-echo   "path": "node %HOST_PATH:\=\\%",>> "%CHROME_DIR%\%HOST_NAME%.json"
+echo   "path": "%WRAPPER_PATH:\=\\%",>> "%CHROME_DIR%\%HOST_NAME%.json"
 echo   "type": "stdio",>> "%CHROME_DIR%\%HOST_NAME%.json"
 echo   "allowed_origins": [>> "%CHROME_DIR%\%HOST_NAME%.json"
 echo     "chrome-extension://%EXTENSION_ID%/">> "%CHROME_DIR%\%HOST_NAME%.json"
