@@ -24,6 +24,7 @@ export default function App() {
   const [modelRecommendation, setModelRecommendation] = useState<ModelRecommendation | null>(null);
   const [recommendationDismissed, setRecommendationDismissed] = useState(false);
   const recommendationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingOffTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialized = useRef(false);
 
   // Initialize on mount
@@ -67,6 +68,9 @@ export default function App() {
           break;
 
         case 'CHAT_RESPONSE_CHUNK': {
+          // Cancel any pending loading-off timer — LLM is still streaming
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          setIsLoading(true);
           // Accumulate streaming deltas into a message
           const chunk = message.payload.chunk;
           setMessages((prev) => {
@@ -108,11 +112,16 @@ export default function App() {
             // No streaming message found, add directly
             return [...prev, message.payload.message];
           });
-          setIsLoading(false);
+          // Defer isLoading=false: if a tool call starts within 500ms, stay loading
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          loadingOffTimer.current = setTimeout(() => {
+            setIsLoading(false);
+          }, 500);
           break;
         }
 
         case 'CHAT_RESPONSE_ERROR':
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
           setMessages((prev) => [
             ...prev,
             {
@@ -126,6 +135,9 @@ export default function App() {
           break;
 
         case 'TOOL_CALL_START': {
+          // Cancel any pending loading-off timer — workflow is still active
+          if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
+          setIsLoading(true);
           // Add tool call as a message with tool call data
           const { toolCall } = message.payload;
           setMessages((prev) => [
@@ -258,6 +270,8 @@ export default function App() {
   }, []);
 
   const handleStop = useCallback(() => {
+    // Clear any pending loading-off timer
+    if (loadingOffTimer.current) clearTimeout(loadingOffTimer.current);
     setIsLoading(false);
     // Finalize any streaming message
     setMessages((prev) => {
