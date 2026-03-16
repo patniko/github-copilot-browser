@@ -131,6 +131,15 @@ async function initialize() {
       env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin'}` },
     });
 
+    // Fetch and send available models to the extension
+    try {
+      const models = await client.listModels();
+      const modelList = models.map(m => ({ id: m.id, name: m.name || m.id }));
+      sendMessage({ type: 'AVAILABLE_MODELS', payload: { models: modelList } });
+    } catch {
+      // Model listing failed — non-fatal, extension works without selector
+    }
+
     session = await client.createSession({
       tools: browserTools,
       systemMessage: {
@@ -189,9 +198,26 @@ async function handleMessage(message) {
         return;
       }
       try {
+        // Apply model if provided with the message
+        if (message.payload.model) {
+          await session.setModel(message.payload.model);
+        }
         await session.send({ prompt: message.payload.content });
       } catch (error) {
         sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: error.message } });
+      }
+      break;
+    }
+
+    case 'SET_MODEL': {
+      if (!session) {
+        sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: 'Session not initialized' } });
+        return;
+      }
+      try {
+        await session.setModel(message.payload.model);
+      } catch (error) {
+        sendMessage({ type: 'CHAT_RESPONSE_ERROR', payload: { error: `Failed to set model: ${error.message}` } });
       }
       break;
     }

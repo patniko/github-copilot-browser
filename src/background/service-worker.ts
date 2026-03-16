@@ -58,11 +58,11 @@ async function handlePanelMessage(message: PanelMessage, port: chrome.runtime.Po
     }
 
     case 'SEND_CHAT_MESSAGE': {
-      const { content, sessionId } = message.payload;
+      const { content, sessionId, model } = message.payload;
       try {
         nativeMessaging.send({
           type: 'SEND_CHAT_MESSAGE',
-          payload: { content },
+          payload: { content, ...(model && { model }) },
         });
       } catch (error) {
         sendToPanel(port, {
@@ -72,6 +72,18 @@ async function handlePanelMessage(message: PanelMessage, port: chrome.runtime.Po
             sessionId,
           },
         });
+      }
+      break;
+    }
+
+    case 'SET_MODEL': {
+      try {
+        nativeMessaging.send({
+          type: 'SET_MODEL',
+          payload: { model: message.payload.model },
+        });
+      } catch (error) {
+        console.error('[Background] Failed to send SET_MODEL:', error);
       }
       break;
     }
@@ -151,6 +163,14 @@ nativeMessaging.onMessage((message: any) => {
     case 'TOOL_EXECUTION_START':
     case 'TOOL_EXECUTION_COMPLETE':
       // Already handled via TOOL_CALL_REQUEST flow
+      break;
+
+    // Available models from the Copilot SDK
+    case 'AVAILABLE_MODELS':
+      sendToPanels({
+        type: 'AVAILABLE_MODELS',
+        payload: { models: message.payload.models },
+      });
       break;
   }
 });

@@ -39,8 +39,13 @@ class CopilotClient {
   }
 
   // Send a chat message
-  sendChatMessage(content: string, sessionId: string): void {
-    this.send({ type: 'SEND_CHAT_MESSAGE', payload: { content, sessionId } });
+  sendChatMessage(content: string, sessionId: string, model?: string): void {
+    this.send({ type: 'SEND_CHAT_MESSAGE', payload: { content, sessionId, ...(model && { model }) } });
+  }
+
+  // Set the active model
+  setModel(model: string): void {
+    this.send({ type: 'SET_MODEL', payload: { model } });
   }
 
   // Cancel current request

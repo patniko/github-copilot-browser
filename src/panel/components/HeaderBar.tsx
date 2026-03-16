@@ -1,5 +1,7 @@
 import React from 'react';
 import type { ConnectionStatus } from '../../shared/types';
+import type { ModelInfo } from '../../shared/types';
+import ModelSelector from './ModelSelector';
 
 interface HeaderBarProps {
   connectionStatus: ConnectionStatus;
@@ -7,6 +9,9 @@ interface HeaderBarProps {
   onConnect: () => void;
   onNewSession: () => void;
   onShowHistory: () => void;
+  availableModels: ModelInfo[];
+  selectedModel: string;
+  onModelChange: (modelId: string) => void;
 }
 
 const statusColors: Record<ConnectionStatus, string> = {
@@ -23,7 +28,7 @@ const statusLabels: Record<ConnectionStatus, string> = {
   error: 'Error',
 };
 
-export default function HeaderBar({ connectionStatus, connectionError, onConnect, onNewSession, onShowHistory }: HeaderBarProps) {
+export default function HeaderBar({ connectionStatus, connectionError, onConnect, onNewSession, onShowHistory, availableModels, selectedModel, onModelChange }: HeaderBarProps) {
   const tooltip = connectionError
     ? `${statusLabels[connectionStatus]}: ${connectionError}`
     : statusLabels[connectionStatus];
@@ -35,7 +40,7 @@ export default function HeaderBar({ connectionStatus, connectionError, onConnect
         </svg>
         <span className="font-semibold text-sm">Copilot Browser</span>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
         <button
           onClick={onConnect}
           className="flex items-center gap-1.5 text-xs px-2 py-1 rounded hover:opacity-80"
@@ -45,6 +50,12 @@ export default function HeaderBar({ connectionStatus, connectionError, onConnect
           <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: statusColors[connectionStatus] }} />
           {statusLabels[connectionStatus]}
         </button>
+        <ModelSelector
+          models={availableModels}
+          selectedModel={selectedModel}
+          onModelChange={onModelChange}
+          disabled={connectionStatus !== 'connected'}
+        />
         <button
           onClick={onShowHistory}
           className="text-xs px-2 py-1 rounded hover:opacity-80"

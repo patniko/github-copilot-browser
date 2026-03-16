@@ -5,7 +5,7 @@ import ChatInput from './components/ChatInput';
 import SessionHistory from './components/SessionHistory';
 import { copilotClient } from './lib/copilot-client';
 import * as sessionStorage from './lib/session-storage';
-import type { ChatMessage, ConnectionStatus, Session } from '../shared/types';
+import type { ChatMessage, ConnectionStatus, Session, ModelInfo } from '../shared/types';
 import type { BackgroundMessage } from '../shared/messages';
 
 export default function App() {
@@ -15,6 +15,10 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [sessionId, setSessionId] = useState<string>('');
+  const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    try { return localStorage.getItem('copilot-browser-model') || ''; } catch { return ''; }
+  });
   const initialized = useRef(false);
 
   // Initialize on mount
@@ -152,6 +156,17 @@ export default function App() {
           );
           break;
         }
+
+        case 'AVAILABLE_MODELS': {
+          const models = message.payload.models;
+          setAvailableModels(models);
+          // Auto-select first model if none selected yet
+          setSelectedModel((prev) => {
+            if (prev && models.some((m: ModelInfo) => m.id === prev)) return prev;
+            return models.length > 0 ? models[0].id : '';
+          });
+          break;
+        }
       }
     });
 
@@ -175,7 +190,7 @@ export default function App() {
       }
 
       if (connectionStatus === 'connected') {
-        copilotClient.sendChatMessage(content, sessionId);
+        copilotClient.sendChatMessage(content, sessionId, selectedModel || undefined);
       } else {
         // Fallback when not connected
         setTimeout(() => {
@@ -194,7 +209,7 @@ export default function App() {
         }, 500);
       }
     },
-    [connectionStatus, sessionId],
+    [connectionStatus, sessionId, selectedModel],
   );
 
   const handleConnect = useCallback(() => {
@@ -228,6 +243,12 @@ export default function App() {
     }
   }, []);
 
+  const handleModelChange = useCallback((modelId: string) => {
+    setSelectedModel(modelId);
+    try { localStorage.setItem('copilot-browser-model', modelId); } catch {}
+    copilotClient.setModel(modelId);
+  }, []);
+
   return (
     <div className="relative flex flex-col h-screen">
       <HeaderBar
@@ -236,6 +257,9 @@ export default function App() {
         onConnect={handleConnect}
         onNewSession={handleNewSession}
         onShowHistory={() => setShowHistory(true)}
+        availableModels={availableModels}
+        selectedModel={selectedModel}
+        onModelChange={handleModelChange}
       />
       <MessageList messages={messages} isLoading={isLoading} />
       <ChatInput onSend={handleSend} disabled={isLoading} />
