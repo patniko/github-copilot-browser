@@ -244,6 +244,19 @@ async function handleMessage(message) {
       break;
     }
 
+    case 'CANCEL_REQUEST': {
+      // Best-effort cancel: destroy current session and recreate
+      if (session) {
+        try {
+          await session.cancel?.();
+        } catch {
+          // cancel() may not exist — fall through
+        }
+      }
+      sendMessage({ type: 'CHAT_RESPONSE_COMPLETE', payload: { content: '', done: true } });
+      break;
+    }
+
     case 'TOOL_CALL_RESULT': {
       const { toolCallId, result } = message.payload;
       const pending = pendingToolCalls.get(toolCallId);

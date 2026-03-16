@@ -82,6 +82,14 @@ async function handlePanelMessage(message: PanelMessage, port: chrome.runtime.Po
       break;
     }
 
+    case 'CANCEL_REQUEST':
+      try {
+        nativeMessaging.send({ type: 'CANCEL_REQUEST' });
+      } catch {
+        // Host may not support cancel — ignore
+      }
+      break;
+
     case 'EXECUTE_TOOL':
       break;
   }

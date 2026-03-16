@@ -57,4 +57,5 @@ export type NativeMessage =
   | { type: 'COPILOT_STREAM'; payload: { id: string; chunk: string } }
   | { type: 'HOST_STATUS'; payload: { connected: boolean; error?: string } }
   | { type: 'AVAILABLE_MODELS'; payload: { models: ModelInfo[] } }
-  | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; model?: string } };
+  | { type: 'SEND_CHAT_MESSAGE'; payload: { content: string; model?: string } }
+  | { type: 'CANCEL_REQUEST' };
